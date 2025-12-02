@@ -1,0 +1,1003 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MaxRects Packer</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;500;700&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        :root {
+            --bg-dark: #0a0a0f;
+            --bg-panel: #12121a;
+            --bg-grid: #1a1a25;
+            --accent-cyan: #00d4ff;
+            --accent-magenta: #ff00aa;
+            --accent-yellow: #ffdd00;
+            --accent-green: #00ff88;
+            --text-primary: #ffffff;
+            --text-muted: #666680;
+            --grid-line: rgba(0, 212, 255, 0.15);
+            --cell-size: 50px;
+        }
+        
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        
+        /* Фоновая сетка */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-image: 
+                linear-gradient(var(--grid-line) 1px, transparent 1px),
+                linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+            background-size: 50px 50px;
+            pointer-events: none;
+            z-index: 0;
+        }
+        
+        .app {
+            position: relative;
+            z-index: 1;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 30px;
+        }
+        
+        /* Заголовок */
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        h1 {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-magenta));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            margin-bottom: 8px;
+        }
+        
+        .subtitle {
+            font-family: 'JetBrains Mono', monospace;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            letter-spacing: 2px;
+        }
+        
+        /* Панель с плитками */
+        .tiles-panel {
+            background: var(--bg-panel);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 30px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .tiles-panel::before {
+            content: 'TILES';
+            position: absolute;
+            top: -8px;
+            left: 20px;
+            background: var(--bg-panel);
+            padding: 0 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            color: var(--accent-cyan);
+            letter-spacing: 2px;
+        }
+        
+        .tiles-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            justify-content: center;
+            padding-top: 10px;
+        }
+        
+        .tile-source {
+            position: relative;
+            cursor: grab;
+            transition: all 0.2s ease;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        
+        .tile-source:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.4);
+        }
+        
+        .tile-source:active {
+            cursor: grabbing;
+        }
+        
+        .tile-source .tile-inner {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            font-size: 0.85rem;
+            border-radius: 8px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .tile-source .tile-inner::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, transparent 50%);
+        }
+        
+        /* Цвета плиток */
+        .tile-1x1 { background: linear-gradient(135deg, #ff6b6b, #ee5a5a); }
+        .tile-1x2 { background: linear-gradient(135deg, #4ecdc4, #44b3ab); }
+        .tile-2x1 { background: linear-gradient(135deg, #ffe66d, #f4d35e); color: #333; }
+        .tile-1x3 { background: linear-gradient(135deg, #95e1d3, #7dd3c5); }
+        .tile-3x1 { background: linear-gradient(135deg, #f38181, #e76f6f); }
+        .tile-2x2 { background: linear-gradient(135deg, #74b9ff, #0984e3); }
+        .tile-3x3 { background: linear-gradient(135deg, #a29bfe, #8c7ae6); }
+        
+        /* Контейнер управления */
+        .controls-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 40px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: var(--bg-panel);
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: 1px solid rgba(0, 212, 255, 0.2);
+        }
+        
+        .control-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            min-width: 80px;
+        }
+        
+        .control-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--accent-cyan);
+            min-width: 30px;
+            text-align: center;
+        }
+        
+        .btn {
+            width: 36px;
+            height: 36px;
+            border: none;
+            border-radius: 6px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.2rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .btn-minus {
+            background: rgba(255, 0, 170, 0.2);
+            color: var(--accent-magenta);
+            border: 1px solid var(--accent-magenta);
+        }
+        
+        .btn-plus {
+            background: rgba(0, 255, 136, 0.2);
+            color: var(--accent-green);
+            border: 1px solid var(--accent-green);
+        }
+        
+        .btn:hover {
+            transform: scale(1.1);
+        }
+        
+        .btn:active {
+            transform: scale(0.95);
+        }
+        
+        .btn-clear {
+            background: rgba(255, 221, 0, 0.2);
+            color: var(--accent-yellow);
+            border: 1px solid var(--accent-yellow);
+            width: auto;
+            padding: 0 20px;
+            font-size: 0.85rem;
+        }
+        
+        /* Область упаковки */
+        .packing-area {
+            background: var(--bg-panel);
+            border: 1px solid rgba(0, 212, 255, 0.3);
+            border-radius: 12px;
+            padding: 30px;
+            position: relative;
+        }
+        
+        .packing-area::before {
+            content: 'PACKING ZONE';
+            position: absolute;
+            top: -8px;
+            left: 20px;
+            background: var(--bg-panel);
+            padding: 0 10px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            color: var(--accent-magenta);
+            letter-spacing: 2px;
+        }
+        
+        .grid-container {
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+        }
+        
+        .grid {
+            position: relative;
+            background: var(--bg-grid);
+            border: 2px solid var(--accent-cyan);
+            border-radius: 4px;
+            background-image: 
+                linear-gradient(rgba(0, 212, 255, 0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.1) 1px, transparent 1px);
+            background-size: var(--cell-size) var(--cell-size);
+            transition: all 0.3s ease;
+            box-shadow: 
+                0 0 30px rgba(0, 212, 255, 0.15),
+                inset 0 0 60px rgba(0, 0, 0, 0.5);
+        }
+        
+        .grid.drag-over {
+            border-color: var(--accent-green);
+            box-shadow: 
+                0 0 40px rgba(0, 255, 136, 0.3),
+                inset 0 0 60px rgba(0, 0, 0, 0.5);
+        }
+        
+        /* Размещённые плитки */
+        .placed-tile {
+            position: absolute;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 600;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+        }
+        
+        .placed-tile::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 50%);
+        }
+        
+        .placed-tile:hover {
+            transform: scale(1.02);
+            z-index: 100;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.4);
+        }
+        
+        .placed-tile .delete-btn {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            width: 18px;
+            height: 18px;
+            background: rgba(0, 0, 0, 0.5);
+            border: none;
+            border-radius: 50%;
+            color: #fff;
+            font-size: 12px;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .placed-tile:hover .delete-btn {
+            opacity: 1;
+        }
+        
+        /* Статистика */
+        .stats {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .stat-item {
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--accent-cyan);
+        }
+        
+        .stat-label {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            letter-spacing: 1px;
+            margin-top: 4px;
+        }
+        
+        /* Перетаскиваемый элемент */
+        .dragging {
+            opacity: 0.5;
+        }
+        
+        /* Анимация появления плитки */
+        @keyframes tilePlace {
+            0% {
+                transform: scale(0.5);
+                opacity: 0;
+            }
+            50% {
+                transform: scale(1.1);
+            }
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+        
+        .placed-tile.animate {
+            animation: tilePlace 0.3s ease-out;
+        }
+
+        /* Анимация полёта плитки */
+        .tile-flying {
+            position: fixed;
+            z-index: 9999;
+            pointer-events: none;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        /* Свободные области (для отладки) */
+        .free-rect {
+            position: absolute;
+            border: 1px dashed rgba(0, 255, 136, 0.3);
+            background: rgba(0, 255, 136, 0.05);
+            pointer-events: none;
+        }
+        
+        /* Адаптив */
+        @media (max-width: 768px) {
+            .app {
+                padding: 15px;
+            }
+            
+            h1 {
+                font-size: 1.5rem;
+            }
+            
+            :root {
+                --cell-size: 40px;
+            }
+            
+            .controls-row {
+                gap: 15px;
+            }
+            
+            .control-group {
+                padding: 8px 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <header>
+            <h1>MaxRects Packer</h1>
+            <p class="subtitle">Drag & Drop Rectangle Packing Algorithm</p>
+        </header>
+        
+        <!-- Панель с плитками -->
+        <div class="tiles-panel">
+            <div class="tiles-container" id="tilesContainer">
+                <!-- Плитки будут добавлены через JS -->
+            </div>
+        </div>
+        
+        <!-- Управление -->
+        <div class="controls-row">
+            <div class="control-group">
+                <span class="control-label">Ширина:</span>
+                <button class="btn btn-minus" onclick="changeWidth(-1)">−</button>
+                <span class="control-value" id="widthValue">6</span>
+                <button class="btn btn-plus" onclick="changeWidth(1)">+</button>
+            </div>
+            
+            <div class="control-group">
+                <span class="control-label">Высота:</span>
+                <button class="btn btn-minus" onclick="changeHeight(-1)">−</button>
+                <span class="control-value" id="heightValue">6</span>
+                <button class="btn btn-plus" onclick="changeHeight(1)">+</button>
+            </div>
+            
+            <button class="btn btn-clear" onclick="clearAll()">ОЧИСТИТЬ</button>
+        </div>
+        
+        <!-- Область упаковки -->
+        <div class="packing-area">
+            <div class="grid-container">
+                <div class="grid" id="grid">
+                    <!-- Размещённые плитки будут здесь -->
+                </div>
+            </div>
+            
+            <div class="stats">
+                <div class="stat-item">
+                    <div class="stat-value" id="tilesCount">0</div>
+                    <div class="stat-label">ПЛИТОК</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="fillPercent">0%</div>
+                    <div class="stat-label">ЗАПОЛНЕНО</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value" id="usedArea">0</div>
+                    <div class="stat-label">ПЛОЩАДЬ</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // === КОНФИГУРАЦИЯ ===
+        const CELL_SIZE = 50;
+        const MIN_SIZE = 3;
+        const MAX_SIZE = 15;
+        
+        // Типы плиток
+        const TILE_TYPES = [
+            { w: 1, h: 1, class: 'tile-1x1', label: '1×1' },
+            { w: 1, h: 2, class: 'tile-1x2', label: '1×2' },
+            { w: 2, h: 1, class: 'tile-2x1', label: '2×1' },
+            { w: 2, h: 2, class: 'tile-2x2', label: '2×2' },
+            { w: 1, h: 3, class: 'tile-1x3', label: '1×3' },
+            { w: 3, h: 1, class: 'tile-3x1', label: '3×1' },
+            { w: 3, h: 3, class: 'tile-3x3', label: '3×3' },
+        ];
+        
+        // === СОСТОЯНИЕ ===
+        let gridWidth = 6;
+        let gridHeight = 6;
+        let placedTiles = []; // { x, y, w, h, class, id }
+        let freeRects = [];   // Список свободных прямоугольников
+        let tileIdCounter = 0;
+        
+        // === DOM ЭЛЕМЕНТЫ ===
+        const grid = document.getElementById('grid');
+        const tilesContainer = document.getElementById('tilesContainer');
+        const widthValue = document.getElementById('widthValue');
+        const heightValue = document.getElementById('heightValue');
+        const tilesCountEl = document.getElementById('tilesCount');
+        const fillPercentEl = document.getElementById('fillPercent');
+        const usedAreaEl = document.getElementById('usedArea');
+        
+        // === ИНИЦИАЛИЗАЦИЯ ===
+        function init() {
+            createTileSources();
+            updateGridSize();
+            initFreeRects();
+            setupDragAndDrop();
+        }
+        
+        // Создание плиток-источников
+        function createTileSources() {
+            tilesContainer.innerHTML = '';
+
+            TILE_TYPES.forEach((type, index) => {
+                const tile = document.createElement('div');
+                tile.className = 'tile-source';
+                tile.draggable = true;
+                tile.dataset.index = index;
+
+                const inner = document.createElement('div');
+                inner.className = `tile-inner ${type.class}`;
+                inner.style.width = `${type.w * CELL_SIZE}px`;
+                inner.style.height = `${type.h * CELL_SIZE}px`;
+                inner.textContent = type.label;
+
+                // Клик для автоматического размещения с анимацией
+                tile.addEventListener('click', () => flyTileToGrid(tile, type));
+
+                tile.appendChild(inner);
+                tilesContainer.appendChild(tile);
+            });
+        }
+
+        // Анимация полёта плитки в сетку
+        function flyTileToGrid(sourceTile, tileType) {
+            const pos = findBestPosition(tileType.w, tileType.h);
+
+            if (!pos) {
+                showNotification('Нет места для плитки!');
+                return;
+            }
+
+            // Получаем координаты исходной плитки
+            const sourceRect = sourceTile.getBoundingClientRect();
+            const gridRect = grid.getBoundingClientRect();
+
+            // Создаём летящую копию
+            const flyingTile = document.createElement('div');
+            flyingTile.className = `tile-inner ${tileType.class} tile-flying`;
+            flyingTile.style.width = `${tileType.w * CELL_SIZE}px`;
+            flyingTile.style.height = `${tileType.h * CELL_SIZE}px`;
+            flyingTile.style.left = `${sourceRect.left}px`;
+            flyingTile.style.top = `${sourceRect.top}px`;
+            flyingTile.textContent = tileType.label;
+            flyingTile.style.borderRadius = '8px';
+            document.body.appendChild(flyingTile);
+
+            // Целевая позиция
+            const targetX = gridRect.left + pos.x * CELL_SIZE + 2;
+            const targetY = gridRect.top + pos.y * CELL_SIZE + 2;
+
+            // Запускаем анимацию
+            requestAnimationFrame(() => {
+                flyingTile.style.left = `${targetX}px`;
+                flyingTile.style.top = `${targetY}px`;
+                flyingTile.style.width = `${tileType.w * CELL_SIZE - 4}px`;
+                flyingTile.style.height = `${tileType.h * CELL_SIZE - 4}px`;
+            });
+
+            // После анимации — размещаем реальную плитку
+            setTimeout(() => {
+                flyingTile.remove();
+
+                const newTile = {
+                    x: pos.x,
+                    y: pos.y,
+                    w: tileType.w,
+                    h: tileType.h,
+                    class: tileType.class,
+                    label: tileType.label,
+                    id: tileIdCounter++
+                };
+
+                placedTiles.push(newTile);
+                splitFreeRects(pos.x, pos.y, tileType.w, tileType.h);
+                renderGrid();
+            }, 400);
+        }
+        
+        // === MAXRECTS АЛГОРИТМ ===
+        
+        // Инициализация свободных прямоугольников
+        function initFreeRects() {
+            freeRects = [{ x: 0, y: 0, w: gridWidth, h: gridHeight }];
+        }
+        
+        // Поиск лучшей позиции для плитки (Top-Left: сверху вниз, слева направо)
+        function findBestPosition(tileW, tileH) {
+            let bestRect = null;
+            let bestX = -1;
+            let bestY = -1;
+
+            for (const rect of freeRects) {
+                // Проверяем, помещается ли плитка
+                if (tileW <= rect.w && tileH <= rect.h) {
+                    // Top-Left: приоритет Y (выше = лучше), затем X (левее = лучше)
+                    if (bestRect === null ||
+                        rect.y < bestY ||
+                        (rect.y === bestY && rect.x < bestX)) {
+                        bestRect = rect;
+                        bestX = rect.x;
+                        bestY = rect.y;
+                    }
+                }
+            }
+
+            if (bestRect) {
+                return { x: bestX, y: bestY };
+            }
+            return null;
+        }
+        
+        // Разделение свободного прямоугольника после размещения плитки
+        function splitFreeRects(placedX, placedY, placedW, placedH) {
+            const newFreeRects = [];
+            
+            for (const rect of freeRects) {
+                // Проверяем пересечение
+                if (!rectsIntersect(rect, { x: placedX, y: placedY, w: placedW, h: placedH })) {
+                    newFreeRects.push(rect);
+                    continue;
+                }
+                
+                // Разделяем прямоугольник на до 4 новых
+                // Левая часть
+                if (placedX > rect.x) {
+                    newFreeRects.push({
+                        x: rect.x,
+                        y: rect.y,
+                        w: placedX - rect.x,
+                        h: rect.h
+                    });
+                }
+                
+                // Правая часть
+                if (placedX + placedW < rect.x + rect.w) {
+                    newFreeRects.push({
+                        x: placedX + placedW,
+                        y: rect.y,
+                        w: (rect.x + rect.w) - (placedX + placedW),
+                        h: rect.h
+                    });
+                }
+                
+                // Верхняя часть
+                if (placedY > rect.y) {
+                    newFreeRects.push({
+                        x: rect.x,
+                        y: rect.y,
+                        w: rect.w,
+                        h: placedY - rect.y
+                    });
+                }
+                
+                // Нижняя часть
+                if (placedY + placedH < rect.y + rect.h) {
+                    newFreeRects.push({
+                        x: rect.x,
+                        y: placedY + placedH,
+                        w: rect.w,
+                        h: (rect.y + rect.h) - (placedY + placedH)
+                    });
+                }
+            }
+            
+            freeRects = newFreeRects;
+            
+            // Удаляем прямоугольники, которые полностью содержатся в других
+            pruneFreeRects();
+        }
+        
+        // Проверка пересечения прямоугольников
+        function rectsIntersect(a, b) {
+            return !(a.x >= b.x + b.w || 
+                     a.x + a.w <= b.x || 
+                     a.y >= b.y + b.h || 
+                     a.y + a.h <= b.y);
+        }
+        
+        // Удаление избыточных прямоугольников
+        function pruneFreeRects() {
+            const pruned = [];
+            
+            for (let i = 0; i < freeRects.length; i++) {
+                let isContained = false;
+                
+                for (let j = 0; j < freeRects.length; j++) {
+                    if (i !== j && rectContains(freeRects[j], freeRects[i])) {
+                        isContained = true;
+                        break;
+                    }
+                }
+                
+                if (!isContained) {
+                    pruned.push(freeRects[i]);
+                }
+            }
+            
+            freeRects = pruned;
+        }
+        
+        // Проверка, содержит ли a полностью b
+        function rectContains(a, b) {
+            return a.x <= b.x && 
+                   a.y <= b.y && 
+                   a.x + a.w >= b.x + b.w && 
+                   a.y + a.h >= b.y + b.h;
+        }
+        
+        // === ПЕРЕУПАКОВКА ВСЕХ ПЛИТОК ===
+        function repackAllTiles() {
+            // Сохраняем плитки
+            const tilesToRepack = [...placedTiles];
+
+            // Сортируем по площади (большие сначала)
+            tilesToRepack.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+
+            // Пробуем упаковать, увеличивая высоту если нужно
+            let allFit = false;
+            while (!allFit && gridHeight <= MAX_SIZE * 2) {
+                // Очищаем
+                placedTiles = [];
+                initFreeRects();
+
+                allFit = true;
+
+                // Переразмещаем
+                for (const tile of tilesToRepack) {
+                    const pos = findBestPosition(tile.w, tile.h);
+                    if (pos) {
+                        placedTiles.push({
+                            x: pos.x,
+                            y: pos.y,
+                            w: tile.w,
+                            h: tile.h,
+                            class: tile.class,
+                            label: tile.label,
+                            id: tile.id
+                        });
+                        splitFreeRects(pos.x, pos.y, tile.w, tile.h);
+                    } else {
+                        // Не поместилось — увеличиваем высоту
+                        allFit = false;
+                        gridHeight++;
+                        updateGridSize();
+                        break;
+                    }
+                }
+            }
+
+            renderGrid();
+        }
+        
+        // === DRAG AND DROP ===
+        function setupDragAndDrop() {
+            // Drag start на плитках-источниках
+            tilesContainer.addEventListener('dragstart', (e) => {
+                if (e.target.classList.contains('tile-source')) {
+                    e.target.classList.add('dragging');
+                    e.dataTransfer.setData('text/plain', e.target.dataset.index);
+                    e.dataTransfer.effectAllowed = 'copy';
+                }
+            });
+            
+            tilesContainer.addEventListener('dragend', (e) => {
+                if (e.target.classList.contains('tile-source')) {
+                    e.target.classList.remove('dragging');
+                }
+            });
+            
+            // Drop на grid
+            grid.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                grid.classList.add('drag-over');
+            });
+            
+            grid.addEventListener('dragleave', () => {
+                grid.classList.remove('drag-over');
+            });
+            
+            grid.addEventListener('drop', (e) => {
+                e.preventDefault();
+                grid.classList.remove('drag-over');
+                
+                const tileIndex = parseInt(e.dataTransfer.getData('text/plain'));
+                if (isNaN(tileIndex)) return;
+                
+                const tileType = TILE_TYPES[tileIndex];
+                placeTile(tileType);
+            });
+        }
+        
+        // Размещение плитки
+        function placeTile(tileType) {
+            const pos = findBestPosition(tileType.w, tileType.h);
+            
+            if (!pos) {
+                // Нет места - показать уведомление
+                showNotification('Нет места для плитки!');
+                return;
+            }
+            
+            const newTile = {
+                x: pos.x,
+                y: pos.y,
+                w: tileType.w,
+                h: tileType.h,
+                class: tileType.class,
+                label: tileType.label,
+                id: tileIdCounter++
+            };
+            
+            placedTiles.push(newTile);
+            splitFreeRects(pos.x, pos.y, tileType.w, tileType.h);
+            
+            renderGrid();
+        }
+        
+        // Удаление плитки
+        function removeTile(tileId) {
+            placedTiles = placedTiles.filter(t => t.id !== tileId);
+            repackAllTiles();
+        }
+        
+        // === ОТРИСОВКА ===
+        function renderGrid() {
+            // Очищаем
+            grid.innerHTML = '';
+            
+            // Отрисовка размещённых плиток
+            placedTiles.forEach((tile, index) => {
+                const el = document.createElement('div');
+                el.className = `placed-tile ${tile.class} animate`;
+                el.style.left = `${tile.x * CELL_SIZE}px`;
+                el.style.top = `${tile.y * CELL_SIZE}px`;
+                el.style.width = `${tile.w * CELL_SIZE - 4}px`;
+                el.style.height = `${tile.h * CELL_SIZE - 4}px`;
+                el.style.margin = '2px';
+                el.textContent = tile.label;
+                
+                // Кнопка удаления
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.textContent = '×';
+                deleteBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeTile(tile.id);
+                };
+                el.appendChild(deleteBtn);
+                
+                // Задержка анимации
+                el.style.animationDelay = `${index * 0.05}s`;
+                
+                grid.appendChild(el);
+            });
+            
+            updateStats();
+        }
+        
+        // Обновление размера сетки
+        function updateGridSize() {
+            grid.style.width = `${gridWidth * CELL_SIZE}px`;
+            grid.style.height = `${gridHeight * CELL_SIZE}px`;
+            widthValue.textContent = gridWidth;
+            heightValue.textContent = gridHeight;
+        }
+        
+        // Обновление статистики
+        function updateStats() {
+            const totalArea = gridWidth * gridHeight;
+            const usedArea = placedTiles.reduce((sum, t) => sum + t.w * t.h, 0);
+            const fillPercent = totalArea > 0 ? Math.round((usedArea / totalArea) * 100) : 0;
+            
+            tilesCountEl.textContent = placedTiles.length;
+            fillPercentEl.textContent = `${fillPercent}%`;
+            usedAreaEl.textContent = usedArea;
+        }
+        
+        // === УПРАВЛЕНИЕ ===
+        function changeWidth(delta) {
+            const newWidth = gridWidth + delta;
+            // Минимальная ширина = максимальная ширина среди размещённых плиток
+            const minWidth = placedTiles.length > 0
+                ? Math.max(MIN_SIZE, ...placedTiles.map(t => t.w))
+                : MIN_SIZE;
+
+            if (newWidth >= minWidth && newWidth <= MAX_SIZE) {
+                gridWidth = newWidth;
+                updateGridSize();
+                initFreeRects();
+                repackAllTiles();
+            } else if (newWidth < minWidth && delta < 0) {
+                showNotification(`Минимальная ширина: ${minWidth}`);
+            }
+        }
+
+        function changeHeight(delta) {
+            const newHeight = gridHeight + delta;
+            // Минимальная высота = максимальная высота среди размещённых плиток
+            const minHeight = placedTiles.length > 0
+                ? Math.max(MIN_SIZE, ...placedTiles.map(t => t.h))
+                : MIN_SIZE;
+
+            if (newHeight >= minHeight && newHeight <= MAX_SIZE * 2) {
+                gridHeight = newHeight;
+                updateGridSize();
+                initFreeRects();
+                repackAllTiles();
+            } else if (newHeight < minHeight && delta < 0) {
+                showNotification(`Минимальная высота: ${minHeight}`);
+            }
+        }
+        
+        function clearAll() {
+            placedTiles = [];
+            initFreeRects();
+            renderGrid();
+        }
+        
+        // Уведомление
+        function showNotification(message) {
+            const notification = document.createElement('div');
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                left: 50%;
+                transform: translateX(-50%);
+                background: rgba(255, 0, 100, 0.9);
+                color: white;
+                padding: 12px 24px;
+                border-radius: 8px;
+                font-family: 'JetBrains Mono', monospace;
+                z-index: 1000;
+                animation: fadeInOut 2s ease-in-out forwards;
+            `;
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => notification.remove(), 2000);
+        }
+        
+        // Добавляем стили анимации
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes fadeInOut {
+                0% { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+                20% { opacity: 1; transform: translateX(-50%) translateY(0); }
+                80% { opacity: 1; transform: translateX(-50%) translateY(0); }
+                100% { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+            }
+        `;
+        document.head.appendChild(style);
+        
+        // Запуск
+        init();
+    </script>
+</body>
+</html>
